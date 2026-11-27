@@ -118,7 +118,7 @@ export interface EstadisticaJugadorPartido {
   minuto?: number; // Sometimes stored as minutes played
   minutos?: number; // Potential alias
   min?: number; // Potential alias
-  tiempo_jugado?: string | number; // New field from DB
+  tiempo_jugado?: string | number; // Integer seconds from DB or formatted MM:SS
 }
 
 export interface PartidoMovimiento {

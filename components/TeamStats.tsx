@@ -6,6 +6,8 @@ import PlayerModal from './PlayerModal';
 import { hasYoutubeLink } from '../utils/matchVideoLink';
 import { aggregateMatchScoring, type MatchScoringSummary } from '../utils/matchScoringSummary';
 import { buildMatchScoreProgression, type MatchScoreProgression } from '../utils/matchScoreProgression';
+import { mergeMatchRosterStats } from '../utils/matchRosterStats';
+import { formatPlayingTime as formatTiempoPartido, parsePlayingTimeMinutes as parseTiempoJugado } from '../utils/playingTime';
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 interface TeamStatsProps {
@@ -15,6 +17,7 @@ interface TeamStatsProps {
   allPlantillas?: Plantilla[];
   stats: EstadisticaJugadorPartido[];
   movements?: PartidoMovimiento[];
+  playerSeconds?: Record<string, number>;
   esMini: boolean;
 }
 
@@ -370,7 +373,7 @@ const MatchScoringSummaryPanel: React.FC<{
   );
 };
 
-const TeamStats: React.FC<TeamStatsProps> = ({ equipoId, matches, plantilla, allPlantillas, stats, movements = [], esMini }) => {
+const TeamStats: React.FC<TeamStatsProps> = ({ equipoId, matches, plantilla, allPlantillas, stats, movements = [], playerSeconds = {}, esMini }) => {
   const [activeTab, setActiveTab] = useState<'matches' | 'players'>('matches');
   const [matchViewMode, setMatchViewMode] = useState<'table' | 'cards'>('table');
   const [selectedPlayer, setSelectedPlayer] = useState<PlayerAggregatedStats | null>(null);
@@ -388,31 +391,6 @@ const TeamStats: React.FC<TeamStatsProps> = ({ equipoId, matches, plantilla, all
       key,
       direction: prev.key === key && prev.direction === 'desc' ? 'asc' : 'desc'
     }));
-  };
-
-  const parseTiempoJugado = (tiempo: string | number | undefined): number => {
-    if (!tiempo) return 0;
-    if (typeof tiempo === 'number') return tiempo;
-    if (typeof tiempo === 'string') {
-        const parts = tiempo.split(':');
-        if (parts.length === 2) {
-            const min = parseInt(parts[0], 10) || 0;
-            const sec = parseInt(parts[1], 10) || 0;
-            return min + (sec / 60);
-        } else if (parts.length === 1) {
-            return parseFloat(parts[0]) || 0;
-        }
-    }
-    return 0;
-  };
-
-  const formatTiempoPartido = (tiempo: string | number | undefined): string => {
-    if (tiempo === undefined || tiempo === null || tiempo === '') return '0:00';
-    if (typeof tiempo === 'string') return tiempo;
-    const totalSeconds = Math.max(0, Math.round(tiempo * 60));
-    const min = Math.floor(totalSeconds / 60);
-    const sec = totalSeconds % 60;
-    return `${min}:${String(sec).padStart(2, '0')}`;
   };
 
   const formatPartidoLabel = (partidoId: number | string): string => {
@@ -682,7 +660,8 @@ const TeamStats: React.FC<TeamStatsProps> = ({ equipoId, matches, plantilla, all
                   const activeTeamData = activeTeamType === 'local' ? match.local : match.visitor;
 
                   // Players stats for the active team in this match
-                  const matchPlayerStats = (stats || [])
+                  const targetTeamId = activeTeamType === 'local' ? String(match.equipo_local_id) : String(match.equipo_visitante_id);
+                  const matchStatsForTeam = (stats || [])
                     .filter(s => {
                       if (!s || String(s.partido_id) !== String(match.id)) return false;
                       
@@ -690,9 +669,7 @@ const TeamStats: React.FC<TeamStatsProps> = ({ equipoId, matches, plantilla, all
                       if (allPlantillas && allPlantillas.length > 0) {
                         const pRecord = allPlantillas.find(p => p && String(p.jugador_id) === String(s.jugador_id));
                         if (pRecord) {
-                          const playerTeamId = String(pRecord.equipo_id);
-                          const targetTeamId = activeTeamType === 'local' ? String(match.equipo_local_id) : String(match.equipo_visitante_id);
-                          return playerTeamId === targetTeamId;
+                          return String(pRecord.equipo_id) === targetTeamId;
                         }
                       }
                       
@@ -700,8 +677,16 @@ const TeamStats: React.FC<TeamStatsProps> = ({ equipoId, matches, plantilla, all
                       const isPlayerFromMyTeam = teamPlayerIds.has(String(s.jugador_id));
                       const isTargetMyTeam = activeTeamType === 'local' ? match.local.isMyTeam : match.visitor.isMyTeam;
                       return isPlayerFromMyTeam === isTargetMyTeam;
-                    })
-                    .sort((a, b) => (b.puntos || 0) - (a.puntos || 0));
+                    });
+                  const matchPlayerRoster = (allPlantillas || []).filter(
+                    player => player && String(player.equipo_id) === targetTeamId
+                  );
+                  const matchPlayerStats = mergeMatchRosterStats(
+                    matchStatsForTeam,
+                    matchPlayerRoster,
+                    match.id,
+                    playerSeconds
+                  );
 
                   const activeTeamStats = (() => {
                     const t1A = matchPlayerStats.reduce((sum, s) => sum + (s.t1_anotados || 0), 0);
@@ -1047,13 +1032,13 @@ const TeamStats: React.FC<TeamStatsProps> = ({ equipoId, matches, plantilla, all
                             <div className="bg-surface-container-low px-sm py-2.5 border-b border-outline-variant/30 flex justify-between items-center">
                               <h2 className="text-[10px] font-bold text-outline uppercase tracking-wider">Estadísticas de {activeTeamData.name}</h2>
                               <span className="text-[10px] font-medium text-outline">
-                                {matchPlayerStats.length} convocados
+                                {matchPlayerStats.length} jugadores
                               </span>
                             </div>
 
                             {matchPlayerStats.length === 0 ? (
                               <div className="p-4 text-center text-outline text-xs italic">
-                                Sin estadísticas individuales para {activeTeamData.name} en este partido.
+                                Sin jugadores registrados para {activeTeamData.name} en este partido.
                               </div>
                             ) : (
                               <div className="overflow-x-auto">

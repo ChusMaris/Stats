@@ -6,6 +6,7 @@ import { X, Activity, Calendar, Users, TrendingUp, LayoutDashboard, History, Clo
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, Legend
 } from 'recharts';
+import { parsePlayingTimeMinutes as parseTiempoJugado } from '../utils/playingTime';
 
 interface PlayerModalProps {
   player: PlayerAggregatedStats;
@@ -74,22 +75,6 @@ const formatDate = (dateStr: string | null | undefined): string => {
 
 const PlayerModal: React.FC<PlayerModalProps> = ({ player, equipoId, matchStats, matches, movements, esMini, onClose }) => {
   const [activeTab, setActiveTab] = useState<'overview' | 'matches'>('overview');
-
-  const parseTiempoJugado = (tiempo: string | number | undefined): number => {
-    if (!tiempo) return 0;
-    if (typeof tiempo === 'number') return tiempo;
-    if (typeof tiempo === 'string') {
-        const parts = tiempo.split(':');
-        if (parts.length === 2) {
-            const min = parseInt(parts[0], 10) || 0;
-            const sec = parseInt(parts[1], 10) || 0;
-            return min + (sec / 60);
-        } else if (parts.length === 1) {
-            return parseFloat(parts[0]) || 0;
-        }
-    }
-    return 0;
-  };
 
   const chartData = useMemo(() => {
     try {

@@ -4,6 +4,7 @@ import {
     Temporada, Categoria, Competicion, Partido, Equipo, EstadisticaJugadorPartido, PartidoMovimiento, PlayerAggregatedStats, ScoutingReport, CalendarioItem, CareerStats, ParallelStats, GlobalPlayerFilters, GlobalPlayerRow, GlobalTeamFilters, GlobalTeamPhaseBreakdown, GlobalTeamRow, GlobalTeamSeasonBreakdown
 } from '../types';
 import { calculateIntervalPlusMinus, normalizeScoreEvents, selectFinalPlusMinus } from '../utils/playerPlusMinus';
+import { parsePlayingTimeMinutes } from '../utils/playingTime';
 
 export const fetchTemporadas = async (): Promise<Temporada[]> => {
   const { data, error } = await supabase.from('temporadas').select('*').order('nombre', { ascending: false });
@@ -82,21 +83,7 @@ export const batchValuesForInQuery = <T,>(values: T[], maxPerBatch = 1000): T[][
     return chunkArray(values, maxPerBatch);
 };
 
-const parseTiempoGlobal = (tiempo: string | number | undefined): number => {
-    if (!tiempo && tiempo !== 0) return 0;
-    if (typeof tiempo === 'number') return tiempo;
-
-    const safeTiempo = String(tiempo);
-    const parts = safeTiempo.split(':');
-
-    if (parts.length === 2) {
-        const min = parseInt(parts[0], 10) || 0;
-        const sec = parseInt(parts[1], 10) || 0;
-        return min + (sec / 60);
-    }
-
-    return parseFloat(safeTiempo) || 0;
-};
+const parseTiempoGlobal = parsePlayingTimeMinutes;
 
 const normalizeText = (value: string | null | undefined) => String(value || '')
     .normalize('NFD')
@@ -1560,7 +1547,7 @@ export const deleteMatch = async (id: number | string) => {
 /**
  * Calculates +/- (Plus Minus) and Minutes Played for players based on play-by-play movements
  */
-const calculatePlusMinusFromMovements = (
+export const calculatePlusMinusFromMovements = (
     movements: any[], 
     myTeamPlayerIds: Set<string>,
     esMini: boolean,
@@ -1704,11 +1691,12 @@ const calculatePlusMinusFromMovements = (
 
         // 4. Calculate Stats
         Object.keys(playerIntervals).forEach(pid => {
-            if (!myTeamPlayerIds.has(pid)) return;
-
             const key = `${String(matchId).toLowerCase()}_${String(pid).toLowerCase()}`;
             const intervals = playerIntervals[pid];
-            const pm = calculateIntervalPlusMinus(scoreEvents, intervals, isLocal);
+            const isMyTeamPlayer = myTeamPlayerIds.has(pid);
+            const pm = isMyTeamPlayer
+                ? calculateIntervalPlusMinus(scoreEvents, intervals, isLocal)
+                : 0;
             let totalSecs = 0;
 
             const isAidan = pid === '10862997-0bc4-4e16-b0e3-1557f3f7a6a6' && (matchId === 'f5bc4270-eedb-4712-96e9-f3ae051cf7e1' || matchId === 'e3701455-c1fc-4689-828d-374b84f631b8');
@@ -1745,8 +1733,8 @@ const calculatePlusMinusFromMovements = (
                 });
             });
 
-            playerPlusMinus[key] = pm;
             playerSeconds[key] = totalSecs;
+            if (isMyTeamPlayer) playerPlusMinus[key] = pm;
             if (isAidan) console.log(`[DEBUG AIDAN] Final Calculated PM: ${pm}, Secs: ${totalSecs}`);
         });
     });
@@ -1936,28 +1924,12 @@ export const fetchTeamStats = async (competicionId: number | string, equipoId: n
         plantilla: mainPlantilla,
         allPlantillas: allPlantillas,
         stats: finalStats,
-        movements: movementsData
+        movements: movementsData,
+        playerSeconds
     };
 };
 
 // --- SCOUTING FUNCTIONS ---
-
-// Helper to parse 'tiempo_jugado' from database (e.g. "23:54" or number)
-const parseTiempoJugado = (tiempo: string | number | undefined): number => {
-    if (!tiempo) return 0;
-    if (typeof tiempo === 'number') return tiempo;
-    if (typeof tiempo === 'string') {
-        const parts = tiempo.split(':');
-        if (parts.length === 2) {
-            const min = parseInt(parts[0], 10) || 0;
-            const sec = parseInt(parts[1], 10) || 0;
-            return min + (sec / 60);
-        } else if (parts.length === 1) {
-            return parseFloat(parts[0]) || 0;
-        }
-    }
-    return 0;
-};
 
 // Helper to fetch global historical stats for a list of player IDs
 const fetchHistoricalPlayerStats = async (playerIds: (string | number)[]): Promise<Record<string, CareerStats>> => {
@@ -2004,7 +1976,7 @@ const fetchHistoricalPlayerStats = async (playerIds: (string | number)[]): Promi
         h.totalPoints += (stat.puntos || 0);
         
         // Accumulate minutes
-        h.totalMinutes += parseTiempoJugado(stat.tiempo_jugado);
+        h.totalMinutes += parseTiempoGlobal(stat.tiempo_jugado);
 
         h._t3Made += (stat.t3_anotados || 0);
         h._t3Att += (stat.t3_intentados || 0);
@@ -2253,7 +2225,7 @@ export const getTeamScoutingReport = async (competicionId: number | string, equi
         ps.totalTirosLibresAnotados += (s.t1_anotados || 0);
         ps.totalTirosLibresIntentados += (s.t1_intentados || 0);
         ps.totalFaltas += gameFouls;
-        ps.totalMinutos += parseTiempoJugado(s.tiempo_jugado);
+        ps.totalMinutos += parseTiempoGlobal(s.tiempo_jugado);
 
         if (gameFouls >= 5) {
             foulOutMatchesByPlayer[pid].add(String(s.partido_id));

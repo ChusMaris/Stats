@@ -35,7 +35,8 @@ const StatsView: React.FC<StatsViewProps> = ({ viewData, selectedCompeticionId, 
     plantilla: any[],
     allPlantillas?: any[],
     stats: any[],
-    movements: any[]
+    movements: any[],
+    playerSeconds?: Record<string, number>
   } | null>(() => {
     if (!initialCompetitionId) return null;
 
@@ -169,9 +170,10 @@ const StatsView: React.FC<StatsViewProps> = ({ viewData, selectedCompeticionId, 
                       equipoId={selectedTeamId}
                       matches={teamDetails.matches}
                       plantilla={teamDetails.plantilla}
-                       allPlantillas={teamDetails.allPlantillas}
+                      allPlantillas={teamDetails.allPlantillas}
                       stats={teamDetails.stats}
                       movements={teamDetails.movements}
+                      playerSeconds={teamDetails.playerSeconds}
                       esMini={viewData.competicion?.categorias?.es_mini || false}
                    />
                ) : (
