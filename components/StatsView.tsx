@@ -50,6 +50,7 @@ const StatsView: React.FC<StatsViewProps> = ({ viewData, selectedCompeticionId, 
     }
   });
   const [loadingTeam, setLoadingTeam] = useState(false);
+  const [teamDetailsRefresh, setTeamDetailsRefresh] = useState(0);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [isDeletingCompetition, setIsDeletingCompetition] = useState(false);
   
@@ -76,30 +77,45 @@ const StatsView: React.FC<StatsViewProps> = ({ viewData, selectedCompeticionId, 
     previousCompetitionIdRef.current = currentCompetitionId;
   }, [selectedCompeticionId, viewData?.competicion?.id]);
 
+  useEffect(() => {
+    const competitionId = viewData?.competicion?.id || selectedCompeticionId;
+    if (!competitionId || !selectedTeamId) return;
+
+    let active = true;
+    setLoadingTeam(true);
+    fetchTeamStats(competitionId, selectedTeamId)
+      .then((details) => {
+        if (!active) return;
+        setTeamDetails(details);
+        sessionStorage.setItem(`stats:teamDetails:${String(competitionId)}`, JSON.stringify(details));
+      })
+      .catch((error) => {
+        if (active) console.error(error);
+      })
+      .finally(() => {
+        if (active) setLoadingTeam(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedCompeticionId, viewData?.competicion?.id, selectedTeamId, teamDetailsRefresh]);
+
   // --- Team Selection Action ---
-  const handleTeamSelect = async (teamId: number | string) => {
-    if (teamId === selectedTeamId) return;
+  const handleTeamSelect = (teamId: number | string) => {
+    if (String(teamId) === String(selectedTeamId)) {
+      setTeamDetailsRefresh((refresh) => refresh + 1);
+      return;
+    }
+
     setSelectedTeamId(teamId);
     const compId = viewData?.competicion?.id || selectedCompeticionId;
     if (compId) {
       sessionStorage.setItem(`stats:selectedTeam:${String(compId)}`, String(teamId));
     }
-    setLoadingTeam(true);
-    try {
-        const details = await fetchTeamStats(compId, teamId);
-        setTeamDetails(details);
-        if (compId) {
-          sessionStorage.setItem(`stats:teamDetails:${String(compId)}`, JSON.stringify(details));
-        }
-        // Scroll to details logic
-        setTimeout(() => {
-            document.getElementById('team-details')?.scrollIntoView({ behavior: 'smooth' });
-        }, 100);
-    } catch (e) {
-        console.error(e);
-    } finally {
-        setLoadingTeam(false);
-    }
+    setTimeout(() => {
+      document.getElementById('team-details')?.scrollIntoView({ behavior: 'smooth' });
+    }, 100);
   };
 
   return (
